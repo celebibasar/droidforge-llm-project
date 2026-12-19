@@ -26,11 +26,11 @@ Before fine-tuning a tier (`base`, `mini`, `pro`), the studio checks `Drive/Droi
 - **`pro` (`DroidForge-Pro`):** `Qwen/Qwen3.8-27B`, `mistralai/Devstral-Small-2-24B-Instruct-2512`, `google/gemma-4-26B-A4B-it` *(plus optional `Qwen/Qwen3.6-35B-A3B` when `INCLUDE_OPTIONAL_PRO_MOE=True`)*
 
 ### Composite Candidate Winner Score (Fast Balanced Subset)
-To select `AUTO_WINNER` rapidly before full training, Stage 0 evaluates all candidates in `ACTIVE_TIER` on a **deterministic, topic-balanced 60-question compile subset** (`CANDIDATE_BENCH_COMPILE_LIMIT = 60`, sampled from the official filtered 368 set) plus a balanced 20-task agent subset, Kotlin HumanEval, and Mod B probe using identical Mod B + `EVAL_SUFFIX` prompts, greedy decoding, and the local SSD `--offline` Gradle verifier. The **full 368-question held-out benchmark** runs on the final trained `DroidForge` model (with ID-matched paired McNemar against the winning base and comparison vs `DroidSenior-7B`).
+To select `AUTO_WINNER` rapidly before full training without noisy zero-shot missing-import ties (untrained base models often score 2–8% on raw `pass@1` solely due to omitted imports), Stage 0 evaluates all candidates in `ACTIVE_TIER` on a **deterministic, topic-balanced 60-question compile subset** (`CANDIDATE_BENCH_COMPILE_LIMIT = 60`, sampled from the official filtered 368 set, with `+auto_import` and 1 round of JAR-facts compiler repair) plus a balanced 20-task agent subset, Kotlin HumanEval, and Mod B probe using identical Mod B + `EVAL_SUFFIX` prompts, greedy decoding, and the local SSD `--offline` Gradle verifier. Raw `pass@1` is also reported alongside the composite winner score. The **full 368-question held-out benchmark** runs on the final trained `DroidForge` model (with ID-matched paired McNemar against the winning base and comparison vs `DroidSenior-7B`).
 
-$$\text{CandidateScore} = 0.50 \cdot \text{pass@1} + 0.25 \cdot \text{AgentMultiFile} + 0.15 \cdot \text{KotlinHumanEval} + 0.10 \cdot \text{pass@1\_current}$$
+$$\text{CandidateScore} = 0.40 \cdot \text{pass@1\_auto\_import} + 0.35 \cdot \text{pass\_after\_1\_repair} + 0.25 \cdot \text{KotlinHumanEval}$$
 
-- Ties within `0.5` percentage points break by higher `AgentMultiFile`, then higher tokens/sec throughput.
+- Ties within `0.5` percentage points break by higher `pass_after_1_repair`, then raw `pass@1`, then higher tokens/sec throughput.
 - Pairwise McNemar p-values across all tier candidates are saved alongside the selected `winner.json` so subsequent `Runtime → Run all` restarts skip Stage 0 automatically.
 
 ---

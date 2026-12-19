@@ -687,12 +687,15 @@ class TestStudioCoreAlgorithms(unittest.TestCase):
         self.assertEqual(mc["method"], "exact_binomial")
         self.assertTrue(mc["significant_005"])
 
-        # Winner selection with close composite tie breaking on agent score
+        # Winner selection using new Stage 0 formula: 0.40*auto_import + 0.35*pass_after_1_repair + 0.25*kotlin_humaneval
+        score_fn = self.ns["compute_candidate_composite_score"]
+        s_qwen = score_fn({"pass_at_1": 0.04, "pass_at_1_auto_import": 0.30, "pass_after_1_repair": 0.50, "kotlin_humaneval": 0.80})
+        self.assertAlmostEqual(s_qwen, 0.40 * 0.30 + 0.35 * 0.50 + 0.25 * 0.80, places=6)
+
         w = select_winner([
-            {"model_id": "Qwen/Qwen3.5-9B", "metrics": {"pass_at_1": 0.60, "agent_compile_pass": 0.45, "kotlin_humaneval": 0.70, "pass_at_1_current": 0.58, "tokens_per_sec": 30.0}},
-            {"model_id": "google/gemma-4-12B-it", "metrics": {"pass_at_1": 0.598, "agent_compile_pass": 0.48, "kotlin_humaneval": 0.70, "pass_at_1_current": 0.58, "tokens_per_sec": 24.0}},
+            {"model_id": "Qwen/Qwen3.5-9B", "metrics": {"pass_at_1": 0.05, "pass_at_1_auto_import": 0.28, "pass_after_1_repair": 0.46, "kotlin_humaneval": 0.72, "tokens_per_sec": 30.0}},
+            {"model_id": "google/gemma-4-12B-it", "metrics": {"pass_at_1": 0.04, "pass_at_1_auto_import": 0.34, "pass_after_1_repair": 0.54, "kotlin_humaneval": 0.76, "tokens_per_sec": 24.0}},
         ])
-        # Composite diff is 0.0065 -> Gemma4 (0.48 agent) beats Qwen3.5-9B
         self.assertEqual(w["winner_model_id"], "google/gemma-4-12B-it")
 
         # Quality Gate PASS and FAIL + v2 regression block
@@ -771,10 +774,27 @@ class TestStudioCoreAlgorithms(unittest.TestCase):
             self.assertIn('ksp("androidx.room:room-compiler:2.8.5")', app_gradle)
             self.assertIn('ksp("com.google.dagger:hilt-android-compiler:2.60.1")', app_gradle)
             self.assertIn('id("com.google.dagger.hilt.android")', app_gradle)
-            # Unit-test libs must be in implementation() so :app:compileDebugKotlin compiles test answers cleanly
-            self.assertIn('implementation("junit:junit:4.13.2")', app_gradle)
-            self.assertIn('implementation("app.cash.turbine:turbine:1.2.1")', app_gradle)
-            self.assertIn('implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")', app_gradle)
+            # ALL test libs must be in implementation(...) (zero testImplementation) so :app:compileDebugKotlin compiles test answers
+            self.assertNotIn("testImplementation", app_gradle)
+            for req_dep in [
+                'implementation("junit:junit:4.13.2")',
+                'implementation("org.jetbrains.kotlin:kotlin-test:2.4.21")',
+                'implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")',
+                'implementation("androidx.test:core-ktx:1.7.0")',
+                'implementation("androidx.test:runner:1.7.0")',
+                'implementation("androidx.test:rules:1.7.0")',
+                'implementation("androidx.test.ext:junit-ktx:1.3.0")',
+                'implementation("androidx.room:room-testing:2.8.5")',
+                'implementation("androidx.work:work-testing:2.12.0")',
+                'implementation("androidx.navigation:navigation-testing:2.10.2")',
+                'implementation("androidx.paging:paging-testing:3.5.3")',
+                'implementation("com.google.dagger:hilt-android-testing:2.60.1")',
+                'implementation("io.mockk:mockk:1.14.12")',
+                'implementation("app.cash.turbine:turbine:1.2.1")',
+                'implementation("org.robolectric:robolectric:4.17")',
+                'implementation("com.google.truth:truth:1.4.5")',
+            ]:
+                self.assertIn(req_dep, app_gradle, f"Missing implementation test dep: {req_dep}")
             # TemplateApp stays plain Application() so Hilt KSP validates annotations without false MissingBinding fails
             tmpl_app = (td_path / "verifier" / "app" / "src" / "main" / "java" / "com" / "droidforge" / "eval" / "TemplateApp.kt").read_text(encoding="utf-8")
             self.assertNotIn("@HiltAndroidApp", tmpl_app)
