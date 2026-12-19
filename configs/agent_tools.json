@@ -1,0 +1,204 @@
+{
+  "schema_version": "1.0",
+  "agent_protocol": "droidforge-android-studio-v1",
+  "language_policy": "mod_b_english_tool_args_and_output",
+  "workspace_safety": {
+    "disallow_path_traversal": true,
+    "max_file_read_bytes": 131072,
+    "default_gradle_task": ":app:compileDebugKotlin",
+    "allowed_gradle_task_prefixes": [
+      ":app:compile",
+      ":app:ksp",
+      ":app:test",
+      "compileDebugKotlin",
+      "testDebugUnitTest",
+      "assembleDebug"
+    ],
+    "default_gradle_timeout_sec": 180
+  },
+  "family_wire_formats": {
+    "qwen3_5": {
+      "arguments_python_type": "dict",
+      "call_open": "<tool_call>",
+      "call_close": "</tool_call>",
+      "response_open": "<tool_response>",
+      "response_close": "</tool_response>"
+    },
+    "qwen3_5_moe": {
+      "arguments_python_type": "dict",
+      "call_open": "<tool_call>",
+      "call_close": "</tool_call>",
+      "response_open": "<tool_response>",
+      "response_close": "</tool_response>"
+    },
+    "gemma4": {
+      "arguments_python_type": "dict",
+      "call_open": "<|tool_call>",
+      "call_close": "<tool_call|>",
+      "response_open": "<|tool_response>",
+      "response_close": "<tool_response|>"
+    },
+    "gemma4_unified": {
+      "arguments_python_type": "dict",
+      "call_open": "<|tool_call>",
+      "call_close": "<tool_call|>",
+      "response_open": "<|tool_response>",
+      "response_close": "<tool_response|>"
+    },
+    "mistral3": {
+      "arguments_python_type": "dict",
+      "call_open": "[TOOL_CALLS]",
+      "call_close": "",
+      "response_open": "[TOOL_RESULTS]",
+      "response_close": "[/TOOL_RESULTS]"
+    }
+  },
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "list_files",
+        "description": "List files and directories inside the Android project workspace. Always use paths relative to the project root.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative directory path within the project root (defaults to '.')."
+            },
+            "max_depth": {
+              "type": "integer",
+              "description": "Maximum directory traversal depth (defaults to 4)."
+            },
+            "glob": {
+              "type": "string",
+              "description": "Optional filename glob filter such as '*.kt' or '*.kts'."
+            }
+          },
+          "required": []
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "read_file",
+        "description": "Read a text source file from the Android project workspace with optional 1-based line range.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path inside the project root, e.g., 'app/src/main/java/com/example/App.kt'."
+            },
+            "start_line": {
+              "type": "integer",
+              "description": "Optional 1-based inclusive start line."
+            },
+            "end_line": {
+              "type": "integer",
+              "description": "Optional 1-based inclusive end line."
+            }
+          },
+          "required": ["path"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "search_code",
+        "description": "Search for a symbol, class, annotation, import, or text pattern across Android project files.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Text or regex pattern to search for."
+            },
+            "path": {
+              "type": "string",
+              "description": "Optional relative subdirectory to narrow the search."
+            },
+            "glob": {
+              "type": "string",
+              "description": "Optional file glob filter (e.g., '*.kt', '*.xml', '*.kts')."
+            },
+            "is_regex": {
+              "type": "boolean",
+              "description": "Treat query as a regular expression when true (defaults to false)."
+            }
+          },
+          "required": ["query"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "save_file",
+        "description": "Create a new file or overwrite an existing file with complete file contents inside the project root.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path to create or overwrite inside the project root."
+            },
+            "content": {
+              "type": "string",
+              "description": "Full UTF-8 text content to write to the file."
+            }
+          },
+          "required": ["path", "content"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "edit_file",
+        "description": "Apply a targeted exact string replacement inside an existing project file without rewriting unrelated code.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative file path inside the project root."
+            },
+            "target": {
+              "type": "string",
+              "description": "Exact existing text block to replace (must uniquely match in the file)."
+            },
+            "replacement": {
+              "type": "string",
+              "description": "Exact replacement text block."
+            }
+          },
+          "required": ["path", "target", "replacement"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "run_gradle",
+        "description": "Execute a Gradle compilation or unit test task (default ':app:compileDebugKotlin' with Room KSP and Hilt KSP) and return compiler diagnostics.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "description": "Gradle task to run (defaults to ':app:compileDebugKotlin')."
+            },
+            "offline": {
+              "type": "boolean",
+              "description": "Run Gradle in --offline mode using warm local cache (defaults to true)."
+            }
+          },
+          "required": []
+        }
+      }
+    }
+  ]
+}

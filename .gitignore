@@ -1,0 +1,52 @@
+# === Model Weights, Checkpoints & Quantized Exports ===
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.imatrix
+*.onnx
+*.msgpack
+*.h5
+*.ot
+*.tar.zst
+
+# === Datasets, Runs & Local Tooling Caches ===
+datasets/
+checkpoints/
+exports/
+runs/
+models/
+llama.cpp/
+gradle_home/
+android-sdk/
+verified_corpus/
+shared_cache/
+android_verifier/
+agent_eval_sandbox/
+
+# === Secrets, Tokens & Environment Files ===
+.env
+.env.*
+*token*
+*secret*
+*.key
+*.pem
+credentials*.json
+auth*.json
+
+# === Python, Jupyter & OS Artifacts ===
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.log
+.DS_Store
+Thumbs.db
