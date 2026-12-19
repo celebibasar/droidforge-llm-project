@@ -762,15 +762,23 @@ class TestStudioCoreAlgorithms(unittest.TestCase):
             self.assertTrue(sm2.is_done("sft_merged", "fp_abc"))
             self.assertFalse(sm2.is_done("sft_merged", "fp_different"))
 
-            # 2. Gradle template project includes Room KSP + Hilt KSP + 2026-11 versions
+            # 2. Gradle template project includes Room KSP + Hilt KSP + test libs + 2026-11 versions
             gv = GradleVerifier(td_path / "verifier", versions_cfg, timeout_sec=60)
             gv._write_template_project()
             app_gradle = (td_path / "verifier" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
             self.assertIn("compileSdk = 37", app_gradle)
+            self.assertIn('buildToolsVersion = "37.0.0"', app_gradle)
             self.assertIn('ksp("androidx.room:room-compiler:2.8.5")', app_gradle)
             self.assertIn('ksp("com.google.dagger:hilt-android-compiler:2.60.1")', app_gradle)
             self.assertIn('id("com.google.dagger.hilt.android")', app_gradle)
-            self.assertTrue((td_path / "verifier" / "app" / "src" / "main" / "java" / "com" / "droidforge" / "eval" / "TemplateApp.kt").is_file())
+            # Unit-test libs must be in implementation() so :app:compileDebugKotlin compiles test answers cleanly
+            self.assertIn('implementation("junit:junit:4.13.2")', app_gradle)
+            self.assertIn('implementation("app.cash.turbine:turbine:1.2.1")', app_gradle)
+            self.assertIn('implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")', app_gradle)
+            # TemplateApp stays plain Application() so Hilt KSP validates annotations without false MissingBinding fails
+            tmpl_app = (td_path / "verifier" / "app" / "src" / "main" / "java" / "com" / "droidforge" / "eval" / "TemplateApp.kt").read_text(encoding="utf-8")
+            self.assertNotIn("@HiltAndroidApp", tmpl_app)
+            self.assertTrue(hasattr(gv, "run_smoke_self_test"))
 
             # 3. Weighted oversampling happens ONLY on train split, never duplicating val
             rows = [
@@ -789,6 +797,71 @@ class TestStudioCoreAlgorithms(unittest.TestCase):
             val_prompts = {r["primary_prompt"] for r in val_r}
             train_prompts = {r["primary_prompt"] for r in train_r}
             self.assertTrue(val_prompts.isdisjoint(train_prompts))
+
+    def test_r5_eval_368_filter_balanced_subset_and_multifile_kotlin_extractor(self):
+        filter_368 = self.ns["filter_r5_teacher_eval_368"]
+        select_subset = self.ns["select_balanced_eval_subset"]
+        extract_files = self.ns["extract_kotlin_files"]
+        fmt_fail = self.ns["format_failure_diagnostic"]
+
+        # 1. Simulate 1200 raw r5/teacher_eval.json records where exactly 368 have an ok attempt
+        raw_1200 = [
+            {
+                "id": f"r5_{i:04d}",
+                "prompt": f"Android question {i}",
+                "category": ["compose", "room", "hilt", "coroutines"][i % 4],
+                "attempts": [{"ok": True}] if i < 368 else [{"ok": False}],
+            }
+            for i in range(1200)
+        ]
+        filtered = filter_368(raw_1200, max_items=400)
+        self.assertEqual(len(filtered), 368)
+
+        # 2. Balanced Stage 0 subset (60 questions) preserves proportional category coverage deterministically
+        sub_a = select_subset(filtered, limit=60, seed=42)
+        sub_b = select_subset(filtered, limit=60, seed=42)
+        self.assertEqual(len(sub_a), 60)
+        self.assertEqual([r["id"] for r in sub_a], [r["id"] for r in sub_b])
+        cats = {r["category"] for r in sub_a}
+        self.assertEqual(cats, {"compose", "room", "hilt", "coroutines"})
+
+        # 3. Multi-block Kotlin extractor skips Gradle DSL blocks & separates multi-file imports cleanly
+        llm_reply = (
+            "Add dependencies first:\n"
+            "```kotlin\n"
+            "dependencies {\n"
+            "    implementation(\"androidx.room:room-ktx:2.8.5\")\n"
+            "}\n"
+            "```\n"
+            "Entity file:\n"
+            "```kotlin\n"
+            "package com.example.notes\n"
+            "import androidx.room.Entity\n"
+            "@Entity data class Note(val id: Long)\n"
+            "```\n"
+            "DAO file:\n"
+            "```kotlin\n"
+            "import androidx.room.Dao\n"
+            "@Dao interface NoteDao\n"
+            "```\n"
+        )
+        kt_files = extract_files(llm_reply)
+        self.assertEqual(len(kt_files), 2)
+        self.assertEqual(kt_files[0][0], "Candidate_0.kt")
+        self.assertEqual(kt_files[1][0], "Candidate_1.kt")
+        self.assertNotIn("dependencies {", kt_files[0][1])
+        # Second block inherits primary package com.example.notes cleanly
+        self.assertTrue(kt_files[1][1].startswith("package com.example.notes"))
+
+        # 4. EVAL_SUFFIX & failure diagnostic formatting verified
+        self.assertIn("```kotlin", self.ns["EVAL_SUFFIX"])
+        diag_str = fmt_fail(
+            1, "r5_0001", "Write Room DAO", kt_files,
+            {"category": "unresolved_reference", "error_lines": ["e: Unresolved reference 'Flow'"]},
+            llm_reply,
+        )
+        self.assertIn("[Eval Failure #1]", diag_str)
+        self.assertIn("Unresolved reference 'Flow'", diag_str)
 
 
 if __name__ == "__main__":

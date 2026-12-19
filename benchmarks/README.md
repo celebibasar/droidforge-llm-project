@@ -25,8 +25,8 @@ Before fine-tuning a tier (`base`, `mini`, `pro`), the studio checks `Drive/Droi
 - **`mini` (`DroidForge-Mini`):** `Qwen/Qwen3.5-4B`, `google/gemma-4-E4B-it`
 - **`pro` (`DroidForge-Pro`):** `Qwen/Qwen3.8-27B`, `mistralai/Devstral-Small-2-24B-Instruct-2512`, `google/gemma-4-26B-A4B-it` *(plus optional `Qwen/Qwen3.6-35B-A3B` when `INCLUDE_OPTIONAL_PRO_MOE=True`)*
 
-### Composite Candidate Winner Score
-Each candidate is evaluated zero-shot with identical Mod B prompts, greedy decoding, and the local SSD `--offline` Gradle verifier:
+### Composite Candidate Winner Score (Fast Balanced Subset)
+To select `AUTO_WINNER` rapidly before full training, Stage 0 evaluates all candidates in `ACTIVE_TIER` on a **deterministic, topic-balanced 60-question compile subset** (`CANDIDATE_BENCH_COMPILE_LIMIT = 60`, sampled from the official filtered 368 set) plus a balanced 20-task agent subset, Kotlin HumanEval, and Mod B probe using identical Mod B + `EVAL_SUFFIX` prompts, greedy decoding, and the local SSD `--offline` Gradle verifier. The **full 368-question held-out benchmark** runs on the final trained `DroidForge` model (with ID-matched paired McNemar against the winning base and comparison vs `DroidSenior-7B`).
 
 $$\text{CandidateScore} = 0.50 \cdot \text{pass@1} + 0.25 \cdot \text{AgentMultiFile} + 0.15 \cdot \text{KotlinHumanEval} + 0.10 \cdot \text{pass@1\_current}$$
 
@@ -38,7 +38,8 @@ $$\text{CandidateScore} = 0.50 \cdot \text{pass@1} + 0.25 \cdot \text{AgentMulti
 ## 3. Evaluation Suites
 
 ### Suite 1 — 368 Held-Out Android/Kotlin Compile Eval (`r5/teacher_eval.json`)
-- **Zero Leakage:** All questions from `r5/teacher_eval.json`, `r4/teacher_eval.json`, and `r10/agent_v6_holdout_state.json` are excluded from SFT, TR→EN, DPO, GRPO, and Self-Improvement via exact normalized SHA-256 + 5-gram Jaccard (`>= 0.85`).
+- **Official 368 Filter:** Raw `r5/teacher_eval.json` (~1,200 candidate questions) is filtered strictly via `[r for r in raw if any(a.get("ok") for a in r.get("attempts", []))][:400]` to obtain the exact 368 teacher-solvable held-out set (matching `DroidSenior-7B`).
+- **Zero Leakage:** All ~1,200 raw questions from `r5/teacher_eval.json`, plus `r4/teacher_eval.json` and `r10/agent_v6_holdout_state.json`, are excluded from SFT, TR→EN, DPO, GRPO, and Self-Improvement via exact normalized SHA-256 + 5-gram Jaccard (`>= 0.85`).
 - **Metrics:**
   - `pass@1`: First greedy answer compiles cleanly with `:app:compileDebugKotlin --offline` (Room KSP + Hilt KSP).
   - `pass@1_current`: Clean compile + zero deprecation warnings + no outdated library coordinates.
