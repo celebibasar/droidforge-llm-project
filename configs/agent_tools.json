@@ -22,35 +22,43 @@
       "call_open": "<tool_call>",
       "call_close": "</tool_call>",
       "response_open": "<tool_response>",
-      "response_close": "</tool_response>"
+      "response_close": "</tool_response>",
+      "tool_stop_tokens": []
     },
     "qwen3_5_moe": {
       "arguments_python_type": "dict",
       "call_open": "<tool_call>",
       "call_close": "</tool_call>",
       "response_open": "<tool_response>",
-      "response_close": "</tool_response>"
+      "response_close": "</tool_response>",
+      "tool_stop_tokens": []
     },
     "gemma4": {
       "arguments_python_type": "dict",
       "call_open": "<|tool_call>",
       "call_close": "<tool_call|>",
       "response_open": "<|tool_response>",
-      "response_close": "<tool_response|>"
+      "response_close": "<tool_response|>",
+      "tool_stop_tokens": ["<|tool_response>"]
     },
     "gemma4_unified": {
       "arguments_python_type": "dict",
       "call_open": "<|tool_call>",
       "call_close": "<tool_call|>",
       "response_open": "<|tool_response>",
-      "response_close": "<tool_response|>"
+      "response_close": "<tool_response|>",
+      "tool_stop_tokens": ["<|tool_response>"]
     },
     "mistral3": {
       "arguments_python_type": "dict",
       "call_open": "[TOOL_CALLS]",
       "call_close": "",
+      "call_id_tag": "[CALL_ID]",
+      "args_tag": "[ARGS]",
+      "tool_call_id_regex": "^[A-Za-z0-9]{9}$",
       "response_open": "[TOOL_RESULTS]",
-      "response_close": "[/TOOL_RESULTS]"
+      "response_close": "[/TOOL_RESULTS]",
+      "tool_stop_tokens": []
     }
   },
   "tools": [
