@@ -2300,6 +2300,51 @@ class TestStudioCoreAlgorithms(unittest.TestCase):
         )
         self.assertEqual([r["tag"] for r in batch_out], ["A.kt", "B.kt", "C.kt"])
 
+        # 5. OpenAI/vLLM HTTP 400 regression guard: tool_calls[].function.arguments serialized to JSON str
+        #    without mutating caller dict messages, plus max_tokens clamping & resilient rollout error handling
+        spec_q36 = self.ns["MODEL_REGISTRY"]["Qwen/Qwen3.6-35B-A3B-FP8"]
+        vclient = self.ns["LocalVLLMTeacherClient"]("Qwen/Qwen3.6-35B-A3B-FP8", spec_q36, max_model_len=2048)
+        raw_msgs = [
+            {"role": "system", "content": "You are DroidForge."},
+            {"role": "user", "content": "Fix Main.kt"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "df0000001",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": {"path": "app/Main.kt", "start_line": 1}},
+                }],
+            },
+            {"role": "tool", "tool_call_id": "df0000001", "name": "read_file", "content": "package com.demo\nclass A"},
+        ]
+        pl = vclient.build_chat_payload(raw_msgs, max_new_tokens=1024)
+        wire_args = pl["messages"][2]["tool_calls"][0]["function"]["arguments"]
+        self.assertIsInstance(wire_args, str)
+        self.assertEqual(json.loads(wire_args), {"path": "app/Main.kt", "start_line": 1})
+        # Caller's dict-typed training messages MUST remain unmutated
+        self.assertIsInstance(raw_msgs[2]["tool_calls"][0]["function"]["arguments"], dict)
+
+        # Clamps max_tokens when prompt is large so vLLM never returns HTTP 400 max_model_len overflow
+        huge_pl = vclient.build_chat_payload([{"role": "user", "content": "x" * 5000}], max_new_tokens=2048)
+        self.assertLessEqual(huge_pl["max_tokens"], 512)
+        self.assertGreaterEqual(huge_pl["max_tokens"], 256)
+
+        # _synthesize_verified_agent_trajectory returns None cleanly instead of crashing if teacher.chat raises
+        class _FailingTeacher:
+            def chat(self, **kwargs):
+                raise RuntimeError("vLLM HTTP 400: simulated bad request")
+
+        spec_task = {
+            "prompt": "Fix the bug in Main.kt and verify via Gradle.",
+            "files": {
+                "app/src/main/java/com/demo/A.kt": "package com.demo\nclass A { fun ok() = 1 }\n",
+                "app/src/main/java/com/demo/B.kt": "package com.demo\nclass B { fun ok() = 2 }\n",
+            },
+        }
+        trace, _, _ = self.ns["_synthesize_verified_agent_trajectory"](_FailingTeacher(), spec_task, "test_err")
+        self.assertIsNone(trace)
+
 
 if __name__ == "__main__":
     unittest.main()
