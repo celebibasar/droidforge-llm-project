@@ -2228,6 +2228,78 @@ class TestStudioCoreAlgorithms(unittest.TestCase):
         finally:
             self.ns["VERIFIER"] = orig_verifier
 
+    def test_parallel_gradle_pool_json_recovery_import_and_optin_hints(self):
+        # 1. Resilient JSON array recovery for truncated arrays & wrapped objects
+        ext_json = self.ns["_extract_json_payload"]
+        truncated = (
+            '[\n'
+            '  "Implement a Room 2.8.5 DAO with Flow query and upsert transaction in Kotlin.",\n'
+            '  "Build a Material 3 PullToRefreshBox screen with immutable UiState and HiltViewModel.",\n'
+            '  "This third prompt got cut off mid-sentence before closing quote'
+        )
+        recovered = ext_json(truncated, expect_list=True)
+        self.assertEqual(len(recovered), 2)
+        self.assertIn("Room 2.8.5", recovered[0])
+        self.assertIn("PullToRefreshBox", recovered[1])
+        self.assertEqual(
+            ext_json('{"prompts": ["Prompt one with enough length here.", "Prompt two with enough length here."]}', expect_list=True),
+            ["Prompt one with enough length here.", "Prompt two with enough length here."],
+        )
+
+        # 2. lookup_import_hints & build_repair_prompt @OptIn / R.* hints
+        lookup_imp = self.ns["lookup_import_hints"]
+        build_rep = self.ns["build_repair_prompt"]
+        errs = [
+            "e: Candidate_0.kt:12:5 Unresolved reference 'PullToRefreshBox'",
+            "e: Candidate_0.kt:42:13 This material API is experimental and is likely to change or to be removed in the future.",
+            "e: Candidate_0.kt:55:21 Unresolved reference 'R'",
+        ]
+        hints = lookup_imp(errs, {"PullToRefreshBox": "androidx.compose.material3.pulltorefresh.PullToRefreshBox"})
+        self.assertEqual(hints, ["import androidx.compose.material3.pulltorefresh.PullToRefreshBox"])
+        rep_prompt = build_rep(errs, ["androidx.compose.material3.pulltorefresh.fun PullToRefreshBox(...)"], import_hints=hints)
+        self.assertIn("import androidx.compose.material3.pulltorefresh.PullToRefreshBox", rep_prompt)
+        self.assertIn("@OptIn(ExperimentalMaterial3Api::class)", rep_prompt)
+        self.assertIn("R.string/R.drawable/R.id", rep_prompt)
+
+        # 3. build_seed_prompt_request filters uninstalled OSS packages (e.g. androidx.tracing)
+        seed_req = self.ns["build_seed_prompt_request"](
+            {"domain": "compose_material3_state", "focus": "Compose Material3"},
+            "greenfield_implementation",
+            "senior",
+            oss_ctx={
+                "libraries": ["androidx.tracing", "com.google.samples.apps", "androidx.compose.material3", "androidx.room"],
+                "files": [{"name": "FeedScreen.kt", "decls": ["@Composable fun FeedScreen()"]}],
+            },
+            batch_size=8,
+            for_benchmark=True,
+        )
+        self.assertIn("androidx.compose.material3", seed_req)
+        self.assertIn("androidx.room", seed_req)
+        self.assertNotIn("androidx.tracing", seed_req)
+        self.assertNotIn("com.google.samples", seed_req)
+
+        # 4. GradleVerifierPool.compile_batch executes across multiple workers and preserves order
+        class _FakeWorker:
+            def __init__(self, wid: int):
+                self.wid = wid
+                self.project_dir = Path(f"/tmp/w{wid}")
+                self.versions_cfg = {}
+                self.timeout_sec = 30
+            def _gradle_cmd(self):
+                return ["gradle"]
+            def compile_files(self, kf, offline=True):
+                return {"compiled": True, "tag": kf[0][0], "worker": self.wid}
+
+        pool = self.ns["GradleVerifierPool"](_FakeWorker(0), num_workers=1)
+        w1 = _FakeWorker(1)
+        pool.workers.append(w1)
+        pool._pool.put(w1)
+        batch_out = pool.compile_batch(
+            [[("A.kt", "class A")], [("B.kt", "class B")], [("C.kt", "class C")]],
+            offline=True,
+        )
+        self.assertEqual([r["tag"] for r in batch_out], ["A.kt", "B.kt", "C.kt"])
+
 
 if __name__ == "__main__":
     unittest.main()
